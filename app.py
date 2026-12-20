@@ -104,11 +104,12 @@ results are cached for 5 minutes.</p>
 function build(ev) {
   ev.preventDefault();
   var kind = document.getElementById('kind').value;
-  var name = document.getElementById('name').value.trim().replace(/^\/?(r|u)\//, '');
+  var name = document.getElementById('name').value.trim().replace(/^\\/?(r|u)\\//, '');
   var sort = document.getElementById('sort').value;
   var t = document.getElementById('t').value;
   var limit = document.getElementById('limit').value;
-  var url = location.origin + '/' + kind + '/' + encodeURIComponent(name) + '/' + sort + '.xml';
+  var base = location.pathname.slice(0, -1);  // served as a directory index (trailing slash); keep any reverse-proxy subpath
+  var url = location.origin + base + '/' + kind + '/' + encodeURIComponent(name) + '/' + sort + '.xml';
   var q = [];
   if (t) q.push('t=' + t);
   if (limit && limit != 25) q.push('limit=' + limit);
