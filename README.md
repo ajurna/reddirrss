@@ -41,10 +41,10 @@ Tests (offline, no key needed): `uv run python test_app.py`
 
 ## Docker
 
-With compose (reads the key from `.env`, which is gitignored):
+With compose — copy `.env.example` to `.env`, paste your key, and optionally set `PORT` there (default `8000`). `.env` is gitignored:
 
 ```
-docker compose up -d --build   # serves on http://localhost:8000
+docker compose up -d --build   # serves on http://localhost:8000 (or your PORT)
 docker compose down
 ```
 
@@ -55,7 +55,7 @@ docker build -t reddirrss .
 docker run -d -p 8000:8000 -e REDDITAPIS_API_KEY=*** reddirrss
 ```
 
-`.env` format: a single line `REDDITAPIS_API_KEY=***`}
+`.env` format: see `.env.example` — `REDDITAPIS_API_KEY=***` plus an optional `PORT=`.
 
 ## Notes
 
