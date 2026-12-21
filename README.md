@@ -59,7 +59,7 @@ docker run -d -p 8000:8000 -e REDDITAPIS_API_KEY=*** reddirrss
 
 ## Notes
 
-- **Images**: items embed the post's image (first image of a gallery post, or a direct `i.redd.it`/image-file link) as an `<img>` in the description — most readers show it inline.
+- **Images**: items embed the post's images as `<img>` tags — a gallery post contributes every one of its images, otherwise a direct `i.redd.it`/image-file link. They appear in both `<description>` and `<content:encoded>`, so most readers show them inline.
 - **Post body**: the full selftext — Markdown rendered to safe HTML — lives in `<content:encoded>`; `<description>` carries a short teaser. Raw HTML and `javascript:`/`data:` links in a post are escaped or left inert, so a malicious post can't script your reader.
 - **Cost**: each fetch is $0.0015 (first 1,000 reads/month are free). Responses are cached in memory for 5 minutes, so one feed costs at most ~12 calls/hour no matter how many readers poll it. Restarting the server clears the cache.
 - Point your RSS reader at any feed URL; it re-fetches on the reader's schedule.

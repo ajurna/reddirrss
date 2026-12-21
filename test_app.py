@@ -105,19 +105,34 @@ class FeedTests(unittest.TestCase):
         root = ET.fromstring(app.build_feed("t", "https://x", "d", []))
         self.assertEqual(root.findall("./channel/item"), [])
 
-    def test_post_image_selection(self):
-        self.assertEqual(app.post_image(IMAGE_POST), "https://i.redd.it/abc.jpg")  # gallery: full-size url wins
-        self.assertEqual(app.post_image(dict(SAMPLE_POST, url="https://i.redd.it/xyz.png")),
-                         "https://i.redd.it/xyz.png")
-        self.assertEqual(app.post_image(dict(SAMPLE_POST, url="https://example.com/photo.JPG?v=2")),
-                         "https://example.com/photo.JPG?v=2")  # extension is case-insensitive, query ignored
-        self.assertIsNone(app.post_image(SAMPLE_POST))  # text post, no image
-        self.assertIsNone(app.post_image(dict(SAMPLE_POST, gallery_images=[])))
+    def test_post_images_selection(self):
+        self.assertEqual(app.post_images(IMAGE_POST), ["https://i.redd.it/abc.jpg"])  # gallery: full-size url wins
+        self.assertEqual(app.post_images(dict(SAMPLE_POST, url="https://i.redd.it/xyz.png")),
+                         ["https://i.redd.it/xyz.png"])
+        self.assertEqual(app.post_images(dict(SAMPLE_POST, url="https://example.com/photo.JPG?v=2")),
+                         ["https://example.com/photo.JPG?v=2"])  # extension is case-insensitive, query ignored
+        self.assertEqual(app.post_images(SAMPLE_POST), [])  # text post, no image
+        self.assertEqual(app.post_images(dict(SAMPLE_POST, gallery_images=[])), [])
 
     def test_image_post_embeds_img_tag(self):
         desc = ET.fromstring(app.build_feed("t", "https://x", "d", [IMAGE_POST])).findtext("./channel/item/description")
         self.assertTrue(desc.startswith('<img src="https://i.redd.it/abc.jpg" />'), desc)
         self.assertIn("Some &lt;b&gt;body&lt;/b&gt; &amp; more", desc)  # escaped text teaser follows the image
+
+    def test_gallery_renders_every_image(self):
+        post = dict(SAMPLE_POST, id="gal1", text="", link_url="https://www.reddit.com/gallery/gal1",
+                    is_gallery=True, gallery_images=[
+                        {"url": "https://i.redd.it/one.jpg"},
+                        {"url": "https://i.redd.it/two.jpg"},
+                        {"preview_url": "https://preview.redd.it/three.jpg"},  # no url -> preview fallback
+                    ])
+        encoded = ET.fromstring(app.build_feed("t", "https://x", "d", [post])).findtext(
+            f"./channel/item/{{{app.CONTENT_NS}}}encoded")
+        self.assertEqual(encoded.count("<img "), 3)
+        # every image is present, in order, stacked with <br/> between them
+        self.assertIn('<img src="https://i.redd.it/one.jpg" /><br/>'
+                      '<img src="https://i.redd.it/two.jpg" /><br/>'
+                      '<img src="https://preview.redd.it/three.jpg" />', encoded)
 
     def test_content_encoded_renders_markdown(self):
         root = ET.fromstring(app.build_feed("t", "https://x", "d", [MARKDOWN_POST]))

@@ -11,8 +11,8 @@ Key dashboard: https://www.redditapis.com/dashboard/api-keys
 
 Run: python app.py [port]   (default port 8000)
 
-Items carry the full post body (Markdown rendered to safe HTML) in <content:encoded>,
-with a short image + text teaser in <description>.
+Items carry the full post body — every gallery image plus Markdown-rendered selftext,
+as safe HTML — in <content:encoded>, with a short teaser in <description>.
 """
 
 import html
@@ -253,17 +253,18 @@ def text_preview(body_html: str, limit: int = DESCRIPTION_PREVIEW_CHARS) -> str:
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp")
 
 
-def post_image(post: dict) -> str | None:
-    """Best inline image URL for a post, or None. Galleries carry full-size i.redd.it urls."""
+def post_images(post: dict) -> list[str]:
+    """Every inline image URL for a post, in order. Galleries carry all of their images."""
     gallery = post.get("gallery_images") or []
     if gallery and isinstance(gallery[0], dict):
-        img = gallery[0].get("url") or gallery[0].get("preview_url")
-        if img:
-            return img
+        urls = [u for u in (img.get("url") or img.get("preview_url")
+                            for img in gallery if isinstance(img, dict)) if u]
+        if urls:
+            return urls
     url = post.get("url") or ""
     if url.split("?")[0].lower().endswith(IMAGE_EXTS) or "i.redd.it" in url or "preview.redd.it" in url:
-        return url
-    return None
+        return [url]
+    return []
 
 
 def build_feed(title: str, link: str, description: str, posts: list[dict]) -> str:
@@ -294,23 +295,22 @@ def build_feed(title: str, link: str, description: str, posts: list[dict]) -> st
 
         text = (post.get("text") or "").strip()
         body_html = render_body(text)
-        img = post_image(post)
-        img_tag = f'<img src="{html.escape(img, quote=True)}" />' if img else ""
+        img_html = "<br/>".join(f'<img src="{html.escape(u, quote=True)}" />' for u in post_images(post))
 
-        # <content:encoded>: the full post body — image then Markdown rendered to safe HTML.
+        # <content:encoded>: the full post body — every image, then Markdown rendered to safe HTML.
         # readers render this as HTML; ET escapes it for XML on the way out.
-        content = img_tag + body_html
+        content = img_html + body_html
         if not content and post.get("link_url"):
             href = html.escape(post["link_url"], quote=True)
             content = f'<p>Link: <a href="{href}">{href}</a></p>'
         if content:
             add(item, f"{{{CONTENT_NS}}}encoded", content)
 
-        # <description>: short teaser — image plus a plain-text preview of the body.
+        # <description>: short teaser — the images plus a plain-text preview of the body.
         preview = text_preview(body_html)
         if not preview and not text and post.get("link_url"):
             preview = f"Link: {post['link_url']}"
-        teaser = [p for p in (img_tag, preview) if p]
+        teaser = [p for p in (img_html, preview) if p]
         add(item, "description", "<br/><br/>".join(teaser))
 
         created = post.get("created_utc")
