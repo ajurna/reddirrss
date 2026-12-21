@@ -11,7 +11,8 @@ Key dashboard: https://www.redditapis.com/dashboard/api-keys
 
 Run: python app.py [port]   (default port 8000)
 
-Items embed the post's image (first gallery image or direct image link) in the description.
+Items carry the full post body (Markdown rendered to safe HTML) in <content:encoded>,
+with a short image + text teaser in <description>.
 """
 
 import html
@@ -26,6 +27,8 @@ import urllib.request
 from email.utils import formatdate
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.etree import ElementTree as ET
+
+from markdown_it import MarkdownIt
 
 API_BASE = "https://api.redditapis.com"
 USER_AGENT = "reddit-rss/1.0"
@@ -216,6 +219,37 @@ def fetch_posts(kind: str, name: str, sort: str, limit: int, t: str | None) -> l
     return posts
 
 
+# redditapis returns post selftext as Markdown. The "default" preset escapes all raw HTML
+# and refuses javascript:/data:/vbscript: link targets, so rendered output is safe to embed.
+_markdown = MarkdownIt("default")
+
+# RSS content-module namespace for <content:encoded>.
+CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
+ET.register_namespace("content", CONTENT_NS)
+
+# How much of the rendered body goes into the short <description> teaser.
+DESCRIPTION_PREVIEW_CHARS = 200
+
+
+def render_body(text: str) -> str:
+    """Render a post's Markdown selftext to safe HTML (empty string if blank)."""
+    if not text or not text.strip():
+        return ""
+    return _markdown.render(text).strip()
+
+
+def text_preview(body_html: str, limit: int = DESCRIPTION_PREVIEW_CHARS) -> str:
+    """Plain-text teaser for <description>: drop the renderer's tags, collapse whitespace, truncate.
+
+    Entities are left escaped so the teaser stays safe when readers render <description> as HTML.
+    """
+    text = re.sub(r"<[^>]+>", " ", body_html)
+    text = " ".join(text.split())
+    if len(text) > limit:
+        text = text[:limit].rstrip() + "\u2026"
+    return text
+
+
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp")
 
 
@@ -259,15 +293,25 @@ def build_feed(title: str, link: str, description: str, posts: list[dict]) -> st
         add(item, "author", post.get("author") or "[deleted]")
 
         text = (post.get("text") or "").strip()
-        if len(text) > 1000:
-            text = text[:1000] + "\u2026"
-        if not text and post.get("link_url"):
-            text = f"Link: {post['link_url']}"
+        body_html = render_body(text)
         img = post_image(post)
-        if img:
-            # readers render description as HTML; ET escapes the whole thing for XML on the way out
-            text = f'<img src="{html.escape(img, quote=True)}" />' + (f"<br/><br/>{text}" if text else "")
-        add(item, "description", text)
+        img_tag = f'<img src="{html.escape(img, quote=True)}" />' if img else ""
+
+        # <content:encoded>: the full post body — image then Markdown rendered to safe HTML.
+        # readers render this as HTML; ET escapes it for XML on the way out.
+        content = img_tag + body_html
+        if not content and post.get("link_url"):
+            href = html.escape(post["link_url"], quote=True)
+            content = f'<p>Link: <a href="{href}">{href}</a></p>'
+        if content:
+            add(item, f"{{{CONTENT_NS}}}encoded", content)
+
+        # <description>: short teaser — image plus a plain-text preview of the body.
+        preview = text_preview(body_html)
+        if not preview and not text and post.get("link_url"):
+            preview = f"Link: {post['link_url']}"
+        teaser = [p for p in (img_tag, preview) if p]
+        add(item, "description", "<br/><br/>".join(teaser))
 
         created = post.get("created_utc")
         if created:

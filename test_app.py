@@ -34,6 +34,9 @@ IMAGE_POST = dict(SAMPLE_POST, id="img1", is_gallery=True,
                   gallery_images=[{"id": "abc", "url": "https://i.redd.it/abc.jpg",
                                    "preview_url": "https://cf.preview.redd.it/abc.jpg?width=640"}])
 
+MARKDOWN_POST = dict(SAMPLE_POST, id="md1",
+                     text="Check out **this** and [a link](https://example.com).")
+
 
 class RouteTests(unittest.TestCase):
     def test_valid_routes(self):
@@ -87,11 +90,16 @@ class FeedTests(unittest.TestCase):
         self.assertEqual(first.findtext("link"), SAMPLE_POST["url"])
         self.assertEqual(first.findtext("author"), "user123")
         self.assertEqual(first.findtext("category"), "ClaudeCode")
-        self.assertIn("Some <b>body</b> & more", first.findtext("description"))
+        # the full body lives in <content:encoded>, Markdown rendered and HTML-escaped
+        encoded = first.findtext(f"{{{app.CONTENT_NS}}}encoded")
+        self.assertIn("Some &lt;b&gt;body&lt;/b&gt; &amp; more", encoded)
+        # <description> is a short teaser, not the full body
+        self.assertIn("Some", first.findtext("description"))
         # pubDate must be valid RFC 822
         self.assertIsNotNone(parsedate_to_datetime(first.findtext("pubDate")))
         # link post with no text falls back to its link_url
         self.assertEqual(second.findtext("description"), "Link: https://example.com/post")
+        self.assertIn("example.com/post", second.findtext(f"{{{app.CONTENT_NS}}}encoded"))
 
     def test_empty_feed(self):
         root = ET.fromstring(app.build_feed("t", "https://x", "d", []))
@@ -109,7 +117,27 @@ class FeedTests(unittest.TestCase):
     def test_image_post_embeds_img_tag(self):
         desc = ET.fromstring(app.build_feed("t", "https://x", "d", [IMAGE_POST])).findtext("./channel/item/description")
         self.assertTrue(desc.startswith('<img src="https://i.redd.it/abc.jpg" />'), desc)
-        self.assertIn("Some <b>body</b> & more", desc)  # text still follows the image
+        self.assertIn("Some &lt;b&gt;body&lt;/b&gt; &amp; more", desc)  # escaped text teaser follows the image
+
+    def test_content_encoded_renders_markdown(self):
+        root = ET.fromstring(app.build_feed("t", "https://x", "d", [MARKDOWN_POST]))
+        encoded = root.findtext(f"./channel/item/{{{app.CONTENT_NS}}}encoded")
+        self.assertIn("<strong>this</strong>", encoded)
+        self.assertIn('<a href="https://example.com">a link</a>', encoded)
+
+    def test_raw_html_and_dangerous_links_are_inert(self):
+        post = dict(SAMPLE_POST, text='<script>alert(1)</script> [x](javascript:alert(2))')
+        root = ET.fromstring(app.build_feed("t", "https://x", "d", [post]))
+        encoded = root.findtext(f"./channel/item/{{{app.CONTENT_NS}}}encoded")
+        self.assertNotIn("<script>", encoded)          # raw HTML is escaped, never emitted as a tag
+        self.assertIn("&lt;script&gt;", encoded)
+        self.assertNotIn('href="javascript:', encoded)  # dangerous scheme never becomes a link
+
+    def test_description_is_short_teaser(self):
+        post = dict(SAMPLE_POST, text=("word " * 100).strip())
+        desc = ET.fromstring(app.build_feed("t", "https://x", "d", [post])).findtext("./channel/item/description")
+        self.assertTrue(desc.endswith("\u2026"), desc)  # truncated
+        self.assertLess(len(desc), app.DESCRIPTION_PREVIEW_CHARS + 10)
 
 
 class FetchTests(unittest.TestCase):

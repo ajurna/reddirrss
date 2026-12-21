@@ -1,6 +1,6 @@
 # reddirrss
 
-RSS feeds for Reddit, powered by [redditapis.com](https://www.redditapis.com) (pay-per-call Reddit API — no OAuth, no API app review). Stdlib-only Python, no dependencies.
+RSS feeds for Reddit, powered by [redditapis.com](https://www.redditapis.com) (pay-per-call Reddit API — no OAuth, no API app review). Python 3.15; each post's Markdown is rendered with [markdown-it-py](https://markdown-it-py.readthedocs.io/).
 
 ## Feed builder UI
 
@@ -60,6 +60,7 @@ docker run -d -p 8000:8000 -e REDDITAPIS_API_KEY=*** reddirrss
 ## Notes
 
 - **Images**: items embed the post's image (first image of a gallery post, or a direct `i.redd.it`/image-file link) as an `<img>` in the description — most readers show it inline.
+- **Post body**: the full selftext — Markdown rendered to safe HTML — lives in `<content:encoded>`; `<description>` carries a short teaser. Raw HTML and `javascript:`/`data:` links in a post are escaped or left inert, so a malicious post can't script your reader.
 - **Cost**: each fetch is $0.0015 (first 1,000 reads/month are free). Responses are cached in memory for 5 minutes, so one feed costs at most ~12 calls/hour no matter how many readers poll it. Restarting the server clears the cache.
 - Point your RSS reader at any feed URL; it re-fetches on the reader's schedule.
 - Bad input returns 400, unknown subreddit/user returns 404 from redditapis, missing key returns 503 with instructions.
